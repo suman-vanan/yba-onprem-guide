@@ -4,31 +4,31 @@
 
 ### Part A — YBA Deployment (Management Plane)
 
-1. [Architecture Overview](#1-component-overview)
-2. [Networking & Port Requirements](#3-networking--port-requirements)
-3. [YBA Node — Prerequisites](#4-yba-node--prerequisites)
-4. [Install YugabyteDB Anywhere (YBA)](#5-install-yugabytedb-anywhere-yba)
-5. [YBA Initial Setup (UI)](#6-yba-initial-setup-ui)
+1. [Component Overview](#1-component-overview)
+2. [Networking & Port Requirements](#2-networking--port-requirements)
+3. [YBA Node — Prerequisites](#3-yba-node--prerequisites)
+4. [Install YugabyteDB Anywhere (YBA)](#4-install-yugabytedb-anywhere-yba)
+5. [YBA Initial Setup (UI)](#5-yba-initial-setup-ui)
 
 ### Part B — YBDB Deployment (Data Plane — 3-Node Cluster)
 
-7. [Database Nodes — Prerequisites (All Nodes)](#7-database-nodes--prerequisites-all-nodes)
-8. [Provision Database Nodes (Node Agent Method)](#8-provision-database-nodes-node-agent-method)
-9. [Create On-Premises Provider Configuration](#9-create-on-premises-provider-configuration)
-10. [Create a 3-Node Universe (RF=3)](#10-create-a-3-node-universe-rf3)
-11. [Post-Deployment Validation](#11-post-deployment-validation)
-12. [Configure Backup with NFS](#12-configure-backup-with-nfs)  
-12A. [Configure Backup with S3-Compatible Storage (Commvault)](#12a-configure-backup-with-s3-compatible-storage-commvault)
-13. [Setup xCluster DR](#13-setup-xcluster-dr)
+6. [Database Nodes — Prerequisites (All Nodes)](#6-database-nodes--prerequisites-all-nodes)
+7. [Provision Database Nodes (Node Agent Method)](#7-provision-database-nodes-node-agent-method)
+8. [Create On-Premises Provider Configuration](#8-create-on-premises-provider-configuration)
+9. [Create two 3-Node Universes (RF=3)](#9-create-two-3-node-universes-rf3)
+10. [Post-Deployment Validation](#10-post-deployment-validation)
+11. [Configure Backup with NFS](#11-configure-backup-with-nfs)
+11A. [Configure Backup with S3-Compatible Storage (Commvault)](#11a-configure-backup-with-s3-compatible-storage-commvault)
+12. [Setup xCluster DR](#12-setup-xcluster-dr)
 
 ### Operations
 
-14. [Upgrading YBA](#14-upgrading-yugabytedb-anywhere-yba)
+13. [Upgrading YBA](#13-upgrading-yugabytedb-anywhere-yba)
 
 ### Appendix
 
-15. [Useful Commands](#15-appendix--useful-commands)
-16. [Summary Checklist](#16-quick-reference--summary-checklist)
+14. [Useful Commands](#14-appendix--useful-commands)
+15. [Summary Checklist](#15-quick-reference--summary-checklist)
 
 ---
 
@@ -49,7 +49,7 @@
 
 ---
 
-## 3. Networking & Port Requirements
+## 2. Networking & Port Requirements
 
 The network rules below are written in terms of **roles**, not individual hosts, so they apply to any cluster size (3, 5, 9+ nodes), any number of universes, and single-DC or DC + DR layouts. To apply them:
 
@@ -59,7 +59,7 @@ The network rules below are written in terms of **roles**, not individual hosts,
 
 All ports are TCP unless noted otherwise.
 
-### 3.1 Roles
+### 2.1 Roles
 
 | Role               | Who it is in your deployment                                                   |
 | :----------------- | :----------------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ All ports are TCP unless noted otherwise.
 | **NTP**            | Time sources configured in chrony                                              |
 | **Migration host** | *(optional)* The VM running migration tools                                    |
 
-### 3.2 Port Groups
+### 2.2 Port Groups
 
 Each port is defined once here and referred to by group name in the rules below.
 
@@ -87,7 +87,7 @@ Each port is defined once here and referred to by group name in the rules below.
 | `AGENT`    | 9070               | Node Agent RPC                                             |
 | `YBC`      | 18018              | YB Controller (backup and restore)                         |
 
-### 3.3 Core Rules (always required)
+### 2.3 Core Rules (always required)
 
 | #    | Source → Target                       | Port groups / ports                                      | Notes                                                |
 | :--- | :------------------------------------ | :------------------------------------------------------- | :--------------------------------------------------- |
@@ -101,13 +101,13 @@ Each port is defined once here and referred to by group name in the rules below.
 
 > **Scaling rule:** C3 and C4 grow with the total number of DB nodes; C5 is a full mesh **within** each universe. Adding a node means adding it to these rules — no new rule types are needed.
 
-### 3.4 Add-on Rules (only if the feature is used)
+### 2.4 Add-on Rules (only if the feature is used)
 
 | #    | Feature                     | Source → Target                                     | Ports                               |
 | :--- | :-------------------------- | :-------------------------------------------------- | :---------------------------------- |
 | A1   | xCluster replication / DR   | Every node of universe A ↔ every node of universe B | 7100, 9100 (both directions)        |
-| A2   | NFS backup (Section 12)     | All DB nodes → NFS server                           | 2049, 111 (TCP and UDP)             |
-| A3   | S3-compatible backup (12A)  | All DB nodes → S3 endpoint                          | 80 or 443 (as per the endpoint URL) |
+| A2   | NFS backup (Section 11)     | All DB nodes → NFS server                           | 2049, 111 (TCP and UDP)             |
+| A3   | S3-compatible backup (11A)  | All DB nodes → S3 endpoint                          | 80 or 443 (as per the endpoint URL) |
 | A4   | YBA high availability       | YBA active ↔ YBA standby                            | 443                                 |
 | A5   | Alerting / external auth    | YBA → SMTP, LDAP, or OIDC servers                   | e.g. 25/587, 389/636, 443           |
 | A6   | Metrics export (federation) | External Prometheus → YBA                           | `YBA_PROM` (9090)                   |
@@ -115,9 +115,9 @@ Each port is defined once here and referred to by group name in the rules below.
 | A8   | Data migration (Voyager)    | Migration host → target DB nodes and source DB      | `CLIENT`, source DB port            |
 |      |                             | Admin clients → Migration host                      | 22, 443                             |
 
-> A7 is **not** required when nodes are provisioned with the node agent method used in this guide (Section 8). For xCluster DR (A1), both universes must also be able to reach the **same** backup target (A2 or A3).
+> A7 is **not** required when nodes are provisioned with the node agent method used in this guide (Section 7). For xCluster DR (A1), both universes must also be able to reach the **same** backup target (A2 or A3).
 
-### 3.5 Topology Diagram
+### 2.5 Topology Diagram
 
 ```mermaid
 flowchart LR
@@ -143,7 +143,7 @@ flowchart LR
     UB --> BK
 ```
 
-### 3.6 Worked Example
+### 2.6 Worked Example
 
 For a deployment with one YBA node, a 3-node DC universe (`dc-1..3`) and a 3-node DR universe (`dr-1..3`), with xCluster DR and NFS backups:
 
@@ -159,7 +159,7 @@ Growing the DC universe to 5 nodes only adds `dc-4..5` to the same rules.
 
 For additional details, see the [networking requirements section of the docs](https://docs.yugabyte.com/stable/yugabyte-platform/prepare/networking/).
 
-### 3.7 Verify Port Connectivity
+### 2.7 Verify Port Connectivity
 
 Run checks from the **source** side of each rule. The services do not need to be running yet — a `Connection refused` response means the port is reachable through the network but nothing is listening; a timeout means it is blocked.
 
@@ -187,11 +187,11 @@ done
 
 ---
 
-## 4. YBA Node — Prerequisites
+## 3. YBA Node — Prerequisites
 
 Perform the following steps on the **YBA node** only.
 
-### 4.1 Create the Admin User
+### 3.1 Create the Admin User
 
 ```bash
 sudo useradd -m -s /bin/bash ybadmin
@@ -201,7 +201,7 @@ echo "ybadmin ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/ybadmin
 sudo chmod 440 /etc/sudoers.d/ybadmin
 ```
 
-### 4.2 Install Python 3.11
+### 3.2 Install Python 3.11
 
 YBA requires **Python 3.11**. Both `python` and `python3` must link to Python 3.11.
 
@@ -261,7 +261,7 @@ su - ybadmin    # should land cleanly with no traceback
 
 > **Cosmetic only:** these scripts only drive bash tab-completion for argparse-based CLIs. Nothing in YBA, YBDB, or the node-agent depends on them — neutralising them has zero functional impact on the install.
 
-### 4.3 Disable SELinux (if applicable)
+### 3.3 Disable SELinux (if applicable)
 
 ```bash
 getenforce
@@ -275,9 +275,9 @@ sudo setenforce 0
 sudo reboot
 ```
 
-### 4.4 Configure Firewall (if enabled)
+### 3.4 Configure Firewall (if enabled)
 
-If `firewalld` is running, open the inbound ports the YBA node needs (see [Section 3](#3-networking--port-requirements) for the rules):
+If `firewalld` is running, open the inbound ports the YBA node needs (see [Section 2](#2-networking--port-requirements) for the rules):
 
 | Port              | Rule(s)    | Required?                                               |
 | :---------------- | :--------- | :------------------------------------------------------ |
@@ -300,7 +300,7 @@ sudo firewall-cmd --list-ports
 
 > YBA's internal PostgreSQL (5432) only listens for YBA itself on the same node and does not need to be opened.
 
-### 4.5 Configure Time Synchronization (chrony)
+### 3.5 Configure Time Synchronization (chrony)
 
 ```bash
 sudo dnf install chrony -y
@@ -332,11 +332,11 @@ timedatectl
 
 ---
 
-## 5. Install YugabyteDB Anywhere (YBA)
+## 4. Install YugabyteDB Anywhere (YBA)
 
 Perform these steps on the **YBA node**, logged in as **ybadmin**.
 
-### 5.1 YBA Installer
+### 4.1 YBA Installer
 
 ```bash
 sudo su - ybadmin
@@ -349,14 +349,14 @@ tar -xf yba_installer_full-2025.2.9.1-b3-linux-x86_64.tar.gz
 cd yba_installer_full-2025.2.9.1-b3/
 ```
 
-### 5.2 Place the License File (sent via email)
+### 4.2 Place the License File (sent via email)
 
 ```bash
 sudo mkdir -p /opt/yba-ctl
 sudo cp /path/to/yba.lic /opt/yba-ctl/yba.lic
 ```
 
-### 5.3 Run Preflight Checks
+### 4.3 Run Preflight Checks
 
 ```bash
 sudo ./yba-ctl preflight
@@ -374,7 +374,7 @@ Do you want to proceed with the default config? [yes/NO]:
 
 Review the preflight output and fix any reported issues before proceeding.
 
-### 5.3.1 Change YBA Install Location (Optional)
+### 4.3.1 Change YBA Install Location (Optional)
 
 By default, YBA installs to `/opt/yugabyte`. To change this, edit the config file **before** running install:
 
@@ -412,7 +412,7 @@ sudo ./yba-ctl preflight
 >
 > `ybadmin` does **not** own YBA files — it is only the login user that runs `sudo yba-ctl …` commands. All YBA processes run as the dedicated service users above, which are created by the installer. Preserve this ownership on upgrades as well; `yba-ctl upgrade` does not require any manual `chown`.
 
-### 5.4 Install YBA
+### 4.4 Install YBA
 
 ```bash
 sudo ./yba-ctl install -l /opt/yba-ctl/yba.lic
@@ -424,7 +424,7 @@ If disk space check is an issue (e.g., NFS-mounted volumes), you can skip it:
 sudo ./yba-ctl install -l /opt/yba-ctl/yba.lic --skip_preflight disk-availability
 ```
 
-### 5.5 Verify Installation
+### 4.5 Verify Installation
 
 After successful installation, you will see output similar to:
 
@@ -448,7 +448,7 @@ Check status at any time:
 sudo yba-ctl status
 ```
 
-### 5.6 Access the YBA UI
+### 4.6 Access the YBA UI
 
 Open a browser and navigate to:
 
@@ -460,9 +460,9 @@ https://<YBA_NODE_IP>
 
 ---
 
-## 6. YBA Initial Setup (UI)
+## 5. YBA Initial Setup (UI)
 
-### 6.1 Create Super Admin Account
+### 5.1 Create Super Admin Account
 
 1. Open `https://<YBA_NODE_IP>` in your browser.
 2. Register the first (super admin) user:
@@ -472,7 +472,7 @@ https://<YBA_NODE_IP>
    - **Environment** (e.g., `demo` or `production`)
 3. Click **Register**.
 
-### 6.2 Generate API Token
+### 5.2 Generate API Token
 
 You will need an API token for node provisioning later:
 
@@ -482,7 +482,7 @@ You will need an API token for node provisioning later:
 4. Under **API Key Management**, click **Generate Key**.
 5. Copy and save the API token securely.
 
-### 6.3 Configure Alerts (Optional)
+### 5.3 Configure Alerts (Optional)
 
 Navigate to **Admin** > **Alerting & Notifications** to set up email/Slack alerts.
 
@@ -494,13 +494,13 @@ Navigate to **Admin** > **Alerting & Notifications** to set up email/Slack alert
 
 ---
 
-## 7. Database Nodes — Prerequisites (All nodes)
+## 6. Database Nodes — Prerequisites (All nodes)
 
-Perform the following steps on **each of the database nodes**. It's recommended to perform all of the steps in sections 7 and 8 on one node first. Once working, the same steps can be repeated on the other nodes.
+Perform the following steps on **each of the database nodes**. It's recommended to perform all of the steps in sections 6 and 7 on one node first. Once working, the same steps can be repeated on the other nodes.
 
 ---
 
-### 7.1 Create the Admin User
+### 6.1 Create the Admin User
 
 ```bash
 sudo useradd -m -s /bin/bash ybadmin
@@ -510,7 +510,7 @@ echo "ybadmin ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/ybadmin
 sudo chmod 440 /etc/sudoers.d/ybadmin
 ```
 
-### 7.2 Verify additional software for airgapped deployment
+### 6.2 Verify additional software for airgapped deployment
 
 For airgapped VMs, the additional software below may need to be pre-installed:
 - libcgroup (Not neccessary for RHEL 9)
@@ -582,7 +582,7 @@ dnf info polkit
 Software packages that are not installed AND not avialable in the local repository will need to be pre-installed.
 
 
-### 7.3 Install Python 3.9
+### 6.3 Install Python 3.9
 
 #### RHEL 9
 
@@ -610,7 +610,7 @@ sudo pip3 install selinux
 python3 -c "import selinux; import sys; print(sys.version)"
 ```
 
-### 7.4 Install policycoreutils (required by node-agent-provision script)
+### 6.4 Install policycoreutils (required by node-agent-provision script)
 
 The provisioning script checks for `policycoreutils`. Install it before running the script on RHEL 9:
 
@@ -618,7 +618,7 @@ The provisioning script checks for `policycoreutils`. Install it before running 
 sudo dnf install -y policycoreutils python3-policycoreutils
 ```
 
-### 7.5 Disable SELinux
+### 6.5 Disable SELinux
 
 ```bash
 getenforce
@@ -629,7 +629,7 @@ sudo reboot
 
 Check that `getenforce` returns `Disabled` after the reboot
 
-### 7.6 Configure Time Synchronization (chrony)
+### 6.6 Configure Time Synchronization (chrony)
 
 Clock synchronization is **critical** for YugabyteDB. All nodes must be time-synced.
 
@@ -666,7 +666,7 @@ timedatectl
 # "NTP synchronized: yes" should appear
 ```
 
-### 7.7 Prepare Data Directories
+### 6.7 Prepare Data Directories
 
 Create mount points for YugabyteDB data storage. If you have dedicated data disks attached:
 
@@ -690,11 +690,11 @@ Ensure the directories are accessible (the provisioning script will create the `
 sudo chmod 755 /data
 ```
 
-> **Ownership note:** At this stage `/data` should remain **`root:root`** with mode `755`. Do **not** `chown` it to `ybadmin`. The `node-agent-provision.sh` script (Section 8) creates the `yugabyte` OS user and automatically sets `/data` (and any other mount points listed under `instance_type > mount_points` in `node-agent-provision.yaml`) to **`yugabyte:yugabyte`**. YugabyteDB processes (`yb-master`, `yb-tserver`) run as the `yugabyte` user, so `yugabyte:yugabyte` is the correct final ownership — never `ybadmin`.
+> **Ownership note:** At this stage `/data` should remain **`root:root`** with mode `755`. Do **not** `chown` it to `ybadmin`. The `node-agent-provision.sh` script (Section 7) creates the `yugabyte` OS user and automatically sets `/data` (and any other mount points listed under `instance_type > mount_points` in `node-agent-provision.yaml`) to **`yugabyte:yugabyte`**. YugabyteDB processes (`yb-master`, `yb-tserver`) run as the `yugabyte` user, so `yugabyte:yugabyte` is the correct final ownership — never `ybadmin`.
 
-### 7.8 Open Required Ports on Database Nodes
+### 6.8 Open Required Ports on Database Nodes
 
-If `firewalld` is active on the DB nodes, open the inbound ports below. Every DB node gets the same set, whatever the cluster size; the rules in [Section 3](#3-networking--port-requirements) define **who** should reach each port.
+If `firewalld` is active on the DB nodes, open the inbound ports below. Every DB node gets the same set, whatever the cluster size; the rules in [Section 2](#2-networking--port-requirements) define **who** should reach each port.
 
 | Port group | Ports              | Inbound from (rule)                                                   |
 | :--------- | :----------------- | :-------------------------------------------------------------------- |
@@ -739,11 +739,11 @@ sudo firewall-cmd --list-ports
 
 ---
 
-## 8. Provision Database Nodes (Node Agent Method)
+## 7. Provision Database Nodes (Node Agent Method)
 
 Perform these steps on **each of the database nodes** as root or with sudo.
 
-### 8.1 Download the Node Agent Package
+### 7.1 Download the Node Agent Package
 
 **Option A — Download from YBA (recommended if nodes can reach YBA):**
 
@@ -779,14 +779,14 @@ curl -k https://localhost/api/v1/node_agents/download\?downloadType\=package\&os
 scp node-agent.tar.gz ybadmin@<DB_NODE_IP>:/home/ybadmin/
 ```
 
-### 8.2 Extract and Navigate to Scripts
+### 7.2 Extract and Navigate to Scripts
 
 ```bash
 tar -xvzf node-agent.tar.gz
 cd 2025.2.9.1-b3/scripts/
 ```
 
-### 8.2.1 Create `yb_home_dir` and `ynp_version` file (required for preflight)
+### 7.2.1 Create `yb_home_dir` and `ynp_version` file (required for preflight)
 
 The provisioning script expects a file **`ynp_version`** at `yb_home_dir/ynp_version`. If it is missing, preflight fails with:
 
@@ -805,7 +805,7 @@ sudo chmod 644 /yugadb/install/ynp_version
 
 Then run the preflight again: `sudo ./node-agent-provision.sh --preflight_check`.
 
-### 8.3 Edit the Configuration File
+### 7.3 Edit the Configuration File
 
 ```bash
 vi node-agent-provision.yaml
@@ -836,8 +836,8 @@ getent group 1001 || echo "GID 1001 is free"
 | Field                          | Value                                       | Description                                       |
 | ------------------------------ | ------------------------------------------- | ------------------------------------------------- |
 | `url`                          | `https://<YBA_NODE_IP>`                     | YBA base URL                                      |
-| `customer_uuid`                | `<YOUR_CUSTOMER_UUID>`                      | From User Profile in YBA (Step 6.2)               |
-| `api_key`                      | `<YOUR_API_TOKEN>`                          | From User Profile in YBA (Step 6.2)               |
+| `customer_uuid`                | `<YOUR_CUSTOMER_UUID>`                      | From User Profile in YBA (Step 5.2)               |
+| `api_key`                      | `<YOUR_API_TOKEN>`                          | From User Profile in YBA (Step 5.2)               |
 | `node_name`                    | `db-node-1` (or `db-node-2`, `db-node-3`)   | Unique name for each node                         |
 | `node_external_fqdn`           | `<THIS_NODE_IP>`                            | IP/FQDN accessible from YBA                       |
 | `provider > name`              | `onprem-dc`                                 | Provider name                                     |
@@ -859,7 +859,7 @@ getent group 1001 || echo "GID 1001 is free"
 
 > If all nodes are on the same rack, use the same zone — but distributing across zones is strongly recommended for high availability.
 
-### 8.4 Run the Provisioning Script
+### 7.4 Run the Provisioning Script
 
 If `/tmp` is mounted with **noexec**, the provisioning script can fail when running executables from `/tmp`. Remount `/tmp` with execute permission before running the script:
 
@@ -905,7 +905,7 @@ sudo passwd yugabyte
 
 This will not affect YBA or YugabyteDB operations — the password is not used by any YugabyteDB component. It is purely to satisfy compliance requirements. Document the credential in your organization's secrets/credential vault.
 
-### 8.5 Enable systemd linger for the `yugabyte` user
+### 7.5 Enable systemd linger for the `yugabyte` user
 
 During node-agent-provision.sh the script emitted:
 Failed to connect to bus: No medium found
@@ -915,7 +915,7 @@ YBA 2024.2+ runs YugabyteDB services (yb-master, yb-tserver, yb-controller, yb-n
 
 Enabling linger creates a persistent flag (`/var/lib/systemd/linger/yugabyte`) that tells systemd to keep the user's manager and runtime directory alive **at boot and across logouts**, with no manual login required.
 
-Run this on the DB node after provisioning completes, **before** the reboot in step 8.6:
+Run this on the DB node after provisioning completes, **before** the reboot in step 7.6:
 
 ```bash
 sudo loginctl enable-linger yugabyte
@@ -947,13 +947,13 @@ drwx------. ... yugabyte yugabyte /run/user/<UID>
 
 > **To undo** (not recommended in production): `sudo loginctl disable-linger yugabyte`.
 
-### 8.6 Reboot the Node
+### 7.6 Reboot the Node
 
 ```bash
 sudo reboot
 ```
 
-### 8.7 Verify Provisioning
+### 7.7 Verify Provisioning
 
 After reboot, verify the Node Agent and user systemd manager are running **without** logging in as `yugabyte`:
 
@@ -965,13 +965,13 @@ sudo -u yugabyte XDG_RUNTIME_DIR=/run/user/$(id -u yugabyte) \
 sudo systemctl status node_exporter.service --no-pager
 ```
 
-All four should report active/running. If `yb-node-agent.service` is not active after reboot, re-check that `sudo loginctl enable-linger yugabyte` was run in step 8.5.
+All four should report active/running. If `yb-node-agent.service` is not active after reboot, re-check that `sudo loginctl enable-linger yugabyte` was run in step 7.5.
 
 In the YBA UI, navigate to `https://<YBA_NODE_IP>/nodeagent` to confirm the node agents are listed and active.
 
-### 8.8 Repeat for All Database Nodes
+### 7.8 Repeat for All Database Nodes
 
-Repeat steps 8.1–8.7 for **each database node**, changing:
+Repeat steps 7.1–7.7 for **each database node**, changing:
 - `node_ip` and `node_external_fqdn` to the respective node's IP
 - `node_name` to a unique name (`db-node-1`, `db-node-2`, `db-node-3`)
 - `zone > name` to distribute across fault domains
@@ -980,13 +980,13 @@ Also run `sudo loginctl enable-linger yugabyte` on **every** DB node — it is p
 
 ---
 
-## 9. Create On-Premises Provider Configuration
+## 8. Create On-Premises Provider Configuration
 
-> **Note:** If you configured provider details in `node-agent-provision.yaml` (Step 8.3), the provider is **auto-created**. Skip to Step 10.
+> **Note:** If you configured provider details in `node-agent-provision.yaml` (Step 7.3), the provider is **auto-created**. Skip to Step 9.
 
 If you did **not** configure provider details in the YAML, create the provider manually:
 
-### 9.1 Create Provider
+### 8.1 Create Provider
 
 1. In YBA UI, go to **Integrations** > **Infrastructure** > **On-Premises Datacenters**.
 2. Click **Create On-Premises Provider**.
@@ -995,7 +995,7 @@ If you did **not** configure provider details in the YAML, create the provider m
    - **NTP Servers:** `0.rhel.pool.ntp.org, 1.rhel.pool.ntp.org, 2.rhel.pool.ntp.org`
    - **Home Directory:** `/home/yugabyte` (or your `yb_home_dir` from node-agent-provision)
 
-### 9.2 Add Regions and Zones
+### 8.2 Add Regions and Zones
 
 Add region(s) and availability zones:
 
@@ -1005,7 +1005,7 @@ Add region(s) and availability zones:
 | dc1    | rack2 |
 | dc1    | rack3 |
 
-### 9.3 Add Instance Type
+### 8.3 Add Instance Type
 
 - **Name:** `onprem-8cpu-16gb`
 - **Cores:** 8
@@ -1013,7 +1013,7 @@ Add region(s) and availability zones:
 - **Volume Size (GB):** 300
 - **Mount Points:** `/data`
 
-### 9.4 Add Instances (Nodes)
+### 8.4 Add Instances (Nodes)
 
 Navigate to the provider, click **Add Instances**:
 
@@ -1023,23 +1023,23 @@ Navigate to the provider, click **Add Instances**:
 | db-node-2     | x.x.x.x    | rack2 |
 | db-node-3     | x.x.x.x    | rack3 |
 
-### 9.5 Run Preflight Checks
+### 8.5 Run Preflight Checks
 
 Click the **Preflight Check** button for each instance. All checks must pass before proceeding.
 
 ---
 
-## 10. Create two 3-Node Universes (RF=3)
+## 9. Create two 3-Node Universes (RF=3)
 
 > Note: If you plan to test upgrading Universe versions, you may provision a Universe with an older version first (for example, `2025.2.3.2-b1`)
 
 The sections below will need to be completed twice to create two universes: one universe in DC, and one universe in DR.
 
-### 10.1 Navigate to Universe Creation
+### 9.1 Navigate to Universe Creation
 
 1. In YBA UI, go to **Universes** > **Create Universe**.
 
-### 10.2 Configure General Settings
+### 9.2 Configure General Settings
 
 | Setting                | Value                             |
 | ---------------------- | --------------------------------- |
@@ -1049,13 +1049,13 @@ The sections below will need to be completed twice to create two universes: one 
 | **Total Nodes**        | `3`                               |
 | **Replication Factor** | `3`                               |
 
-### 10.3 Configure Instance
+### 9.3 Configure Instance
 
 | Setting           | Value              |
 | ----------------- | ------------------ |
 | **Instance Type** | `onprem-8cpu-32gb` |
 
-### 10.4 Configure Availability Zones
+### 9.4 Configure Availability Zones
 
 Assign nodes across zones:
 
@@ -1065,7 +1065,7 @@ Assign nodes across zones:
 | rack2 | 1     |
 | rack3 | 1     |
 
-### 10.5 Configure Database Settings
+### 9.5 Configure Database Settings
 
 | Setting       | Value                                   |
 | ------------- | --------------------------------------- |
@@ -1074,29 +1074,29 @@ Assign nodes across zones:
 | **YCQL**      | Enabled (optional)                      |
 | **YCQL Auth** | Enabled (set password, if YCQL enabled) |
 
-### 10.6 Configure Security (Optional but Recommended)
+### 9.6 Configure Security (Optional but Recommended)
 
 - **Encryption in Transit (TLS):** Enable Node-to-Node and Client-to-Node
 - **Encryption at Rest:** Enable if required
 
 > Review version:
 
-### 10.7 Review and Create
+### 9.7 Review and Create
 
 1. Review the configuration summary.
 2. Click **Create**.
 3. Wait for the universe creation to complete (typically 10–20 minutes).
 
-### 10.8 Monitor Creation Progress
+### 9.8 Monitor Creation Progress
 
 - The **Tasks** tab shows the deployment progress.
 - Each step (provisioning, configuring, starting) is listed with status indicators.
 
 ---
 
-## 11. Post-Deployment Validation
+## 10. Post-Deployment Validation
 
-### 11.1 Verify Universe Health in YBA UI
+### 10.1 Verify Universe Health in YBA UI
 
 1. Go to **Universes** > click your universe name.
 2. Check:
@@ -1105,7 +1105,7 @@ Assign nodes across zones:
    - **Tablet Servers** tab shows 3 TServers.
    - **Metrics** tab shows data flowing.
 
-### 11.2 Access YB-Master Web UI
+### 10.2 Access YB-Master Web UI
 
 ```
 http://<ANY_DB_NODE_IP>:7000
@@ -1113,7 +1113,7 @@ http://<ANY_DB_NODE_IP>:7000
 
 Verify 3 masters and 3 tservers are listed.
 
-### 11.3 Connect via YSQL
+### 10.3 Connect via YSQL
 
 ```bash
 # Using ysqlsh (available on DB nodes)
@@ -1123,13 +1123,13 @@ Verify 3 masters and 3 tservers are listed.
 psql -h <DB_NODE_IP> -p 5433 -U yugabyte -d yugabyte
 ```
 
-### 11.4 Connect via YCQL (if enabled)
+### 10.4 Connect via YCQL (if enabled)
 
 ```bash
 /home/yugabyte/tserver/bin/ycqlsh <DB_NODE_IP> 9042
 ```
 
-### 11.5 Run a Simple Test
+### 10.5 Run a Simple Test
 
 ```sql
 CREATE TABLE test_table (id INT PRIMARY KEY, name TEXT);
@@ -1140,11 +1140,11 @@ DROP TABLE test_table;
 
 ---
 
-## 12. Configure Backup with NFS
+## 11. Configure Backup with NFS
 
 This section describes how to use an **NFS file share** as the backup storage location for YugabyteDB universe backups. The **database nodes** (not the YBA node) must have the NFS share mounted at the **same path** on every node, and the `yugabyte` user must have read and write permissions on that path.
 
-### 12.1 Prerequisites
+### 11.1 Prerequisites
 
 | Requirement     | Description                                                                                                                                                            |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1155,7 +1155,7 @@ This section describes how to use an **NFS file share** as the backup storage lo
 | **Permissions** | The `yugabyte` user (UID used in `node-agent-provision.yaml`) must have **read, write, and execute** on the mounted directory on every DB node.                        |
 | **Persistence** | The NFS mount must be added to `/etc/fstab` on each DB node so it survives reboots; otherwise backup/restore can fail after a VM restart.                              |
 
-### 12.2 Mount NFS on Each Database Node
+### 11.2 Mount NFS on Each Database Node
 
 Perform these steps on **each of the 3 database nodes**. Use the same mount path on all nodes (e.g. `/backup`).
 
@@ -1208,7 +1208,7 @@ ls -la /backup
 sudo -u yugabyte touch /backup/test && sudo -u yugabyte rm /backup/test && echo "OK"
 ```
 
-### 12.3 Configure NFS Backup in YBA UI
+### 11.3 Configure NFS Backup in YBA UI
 
 1. Log in to **YugabyteDB Anywhere** as a user with permission to manage backup configs (e.g. Super Admin).
 2. Go to **Configs** (or **Integrations**) → **Backup** → **Network File System**.
@@ -1218,12 +1218,12 @@ sudo -u yugabyte touch /backup/test && sudo -u yugabyte rm /backup/test && echo 
    - **NFS Storage Path:** the path **on the database nodes** where the NFS share is mounted (e.g. `/backup`). This must be the same path on all DB nodes.
 5. Click **Save**.
 
-### 12.4 Create or Schedule a Backup
+### 11.4 Create or Schedule a Backup
 
 - **One-time backup:** In **Universes** → select your universe → **Backups** → **Create Backup**. Choose the NFS storage configuration you created and run the backup.
 - **Scheduled backups:** Use **Backups** → **Scheduled Backups** (or the schedule option in the backup flow) to set up recurring full or incremental backups to the NFS config.
 
-### 12.5 Important Notes
+### 11.5 Important Notes
 
 - **Path consistency:** The **NFS Storage Path** in YBA must match the mount point on **every** database node (e.g. `/backup`). Backup and restore run on the DB nodes and write/read from this path.
 - **fstab:** Adding the NFS mount to `/etc/fstab` on each DB node avoids backup failures after a VM restart when the mount would otherwise be missing.
@@ -1231,13 +1231,13 @@ sudo -u yugabyte touch /backup/test && sudo -u yugabyte rm /backup/test && echo 
 
 ---
 
-## 12A. Configure Backup with S3-Compatible Storage (Commvault)
+## 11A. Configure Backup with S3-Compatible Storage (Commvault)
 
 > **Applicable to:** YBA **2025.2.2.2** and later.
 
 This section describes how to configure an **S3-compatible backup provider** (e.g., Commvault) for YugabyteDB universe backups. This is used when backups are stored on an on-premises S3-compatible object store rather than AWS S3 or NFS.
 
-### 12A.1 Prerequisites
+### 11A.1 Prerequisites
 
 | Requirement                | Description                                                                            |
 | -------------------------- | -------------------------------------------------------------------------------------- |
@@ -1247,7 +1247,7 @@ This section describes how to configure an **S3-compatible backup provider** (e.
 | **S3 Bucket**              | A pre-created bucket on the S3-compatible storage (e.g., `s3://s3bucket`)              |
 | **Network**                | All database nodes must be able to reach the S3-compatible endpoint                    |
 
-### 12A.2 Enable Required Feature Flags
+### 11A.2 Enable Required Feature Flags
 
 In YBA 2025.2.2.2, some S3-compatible configuration options are not visible in the Backup UI by default. You must enable the feature flags before configuring the provider.
 
@@ -1287,7 +1287,7 @@ curl -k -X PUT \
 
 After setting all three flags, refresh the YBA UI. The **S3 Path Style Access**, **Signing Region**, and **S3 Chunked Encoding** fields will now appear in the S3 backup configuration form.
 
-### 12A.3 Configure the S3-Compatible Backup Provider in YBA UI
+### 11A.3 Configure the S3-Compatible Backup Provider in YBA UI
 
 1. Log in to **YugabyteDB Anywhere**.
 2. Navigate to **Integrations** > **Backup** > **Amazon S3**.
@@ -1307,7 +1307,7 @@ After setting all three flags, refresh the YBA UI. The **S3 Path Style Access**,
 
 4. Click **Save**.
 
-### 12A.4 Important Notes
+### 11A.4 Important Notes
 
 - **S3 Path Style Access** must be **enabled** for on-premises S3-compatible endpoints. Without it, YBA uses virtual-hosted-style URLs (`http://bucket.host/`) which do not work with most non-AWS S3 implementations.
 - **S3 Chunked Encoding** must be **disabled** for Commvault and many other S3-compatible backends that do not support `Transfer-Encoding: chunked`.
@@ -1316,7 +1316,7 @@ After setting all three flags, refresh the YBA UI. The **S3 Path Style Access**,
 
 ---
 
-## 13. Setup xCluster DR
+## 12. Setup xCluster DR
 
 This section describes how to set up **xCluster DR** for in YBA for two universes: DR primary universe which will serve reads and writes, and the DR replica.
 
@@ -1342,11 +1342,11 @@ YugabyteDB Anywhere proceeds to set up DR for the universe, and the duration dep
 
 ---
 
-## 14. Upgrading YugabyteDB Anywhere (YBA)
+## 13. Upgrading YugabyteDB Anywhere (YBA)
 
 Perform these steps on the **YBA node**, logged in as **ybadmin**.
 
-### 14.1 Pre-Upgrade Checklist
+### 13.1 Pre-Upgrade Checklist
 
 Before upgrading, ensure the following:
 
@@ -1356,7 +1356,7 @@ Before upgrading, ensure the following:
 - [ ] No universe operations (backup, restore, edit, etc.) are in progress
 - [ ] Ensure sufficient disk space on the YBA node for the new installer
 
-### 14.2 Download the New YBA Installer
+### 13.2 Download the New YBA Installer
 
 ```bash
 sudo su - ybadmin
@@ -1369,7 +1369,7 @@ tar -xf yba_installer_full-<NEW_VERSION>-linux-x86_64.tar.gz
 cd yba_installer_full-<NEW_VERSION>/
 ```
 
-### 14.3 Run Preflight Checks
+### 13.3 Run Preflight Checks
 
 ```bash
 sudo ./yba-ctl preflight --upgrade
@@ -1377,7 +1377,7 @@ sudo ./yba-ctl preflight --upgrade
 
 Review the output and resolve any issues before proceeding.
 
-### 14.4 Upgrade YBA
+### 13.4 Upgrade YBA
 
 ```bash
 sudo ./yba-ctl upgrade
@@ -1391,7 +1391,7 @@ If disk space check is an issue (e.g., NFS-mounted volumes), you can skip it:
 sudo ./yba-ctl upgrade -l /opt/yba-ctl/yba.lic --skip_preflight disk-availability
 ```
 
-### 14.5 Verify the Upgrade
+### 13.5 Verify the Upgrade
 
 ```bash
 sudo yba-ctl status
@@ -1405,7 +1405,7 @@ Then open the YBA UI at `https://<YBA_IP>` and verify:
 - All universes are healthy and nodes show **Live** status
 - Node agents are connected and active
 
-### 14.6 Post-Upgrade Steps
+### 13.6 Post-Upgrade Steps
 
 - If the release notes mention node agent upgrades, the node agents on database nodes will be upgraded automatically by YBA during the next universe operation, or you can trigger it manually from the YBA UI.
 - Review any new configuration options introduced in the new version.
@@ -1413,7 +1413,7 @@ Then open the YBA UI at `https://<YBA_IP>` and verify:
 
 ---
 
-## 15. Appendix — Useful Commands
+## 14. Appendix — Useful Commands
 
 ### YBA Management (on YBA node)
 
@@ -1454,7 +1454,7 @@ chronyc tracking
 
 ### Port Verification Script
 
-Checks the ports for one rule from [Section 3](#3-networking--port-requirements) against one or more target hosts. Run it on the **source** host of the rule.
+Checks the ports for one rule from [Section 2](#2-networking--port-requirements) against one or more target hosts. Run it on the **source** host of the rule.
 
 ```bash
 #!/bin/bash
@@ -1515,7 +1515,7 @@ sestatus
 
 ---
 
-## 16. Quick Reference — Summary Checklist
+## 15. Quick Reference — Summary Checklist
 
 ### Part A — YBA Deployment
 
@@ -1554,7 +1554,7 @@ sestatus
 - [ ] SELinux disabled on all nodes
 - [ ] Chrony configured and time-synced on all nodes
 - [ ] Data disks formatted and mounted on all nodes (`/data`)
-- [ ] Firewall ports opened on all nodes (Section 7.8)
+- [ ] Firewall ports opened on all nodes (Section 6.8)
 - [ ] Network connectivity verified for core rules C3–C5 and any add-on rules in use (e.g. A1 xCluster, A2 NFS)
 - [ ] Node agent package downloaded to each DB node
 - [ ] `node-agent-provision.yaml` configured for each node
