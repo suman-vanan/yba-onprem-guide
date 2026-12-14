@@ -51,40 +51,136 @@
 
 ## 3. Networking & Port Requirements
 
-### Port Access
+The network rules below are written in terms of **roles**, not individual hosts, so they apply to any cluster size (3, 5, 9+ nodes), any number of universes, and single-DC or DC + DR layouts. To apply them:
 
-| S.No | Source                 | Target                                   | Ports                                                                                 |
-| :--- | :--------------------- | :--------------------------------------- | :------------------------------------------------------------------------------------ |
-| 1    | Intranet Network       | yb_ybap                                  | 443, 9090, 22 (Browser access is required for 443, 9090)                              |
-| 2    | yb_ybap                | ybp_n1 .. ybp_n*                         | 7000, 9000, 12000, 13000, 14000, 22, 54422, 9300, 9042, 5433, 7100, 9100, 9070, 18018 |
-| 3    | yb_ybap                | ybr_n1 .. ybr_n*                         | 7000, 9000, 12000, 13000, 14000, 22, 54422, 9300, 9042, 5433, 7100, 9100, 9070, 18018 |
-| 4    | ybp_n1 .. ybp_n*       | yb_ybap                                  | 443                                                                                   |
-| 5    | ybr_n1 .. ybr_n*       | yb_ybap                                  | 443                                                                                   |
-| 6    | ybp_n1 .. ybp_n*       | ybp_n1 .. ybp_n*                         | 7000, 9000, 12000, 13000, 14000, 9300, 9042, 5433, 7100, 9100, 9070, 18018            |
-| 7    | ybr_n1 .. ybr_n*       | ybr_n1 .. ybr_n*                         | 7000, 9000, 12000, 13000, 14000, 9300, 9042, 5433, 7100, 9100, 9070, 18018            |
-| 8    | ybp_n1 .. ybp_n*       | ybr_n1 .. ybr_n*                         | 7100, 9100                                                                            |
-| 9    | ybr_n1 .. ybr_n*       | ybp_n1 .. ybp_n*                         | 7100, 9100                                                                            |
-| 10   | Intranet Network, Apps | ybp_n1 .. ybp_n*                         | 5433, 9042                                                                            |
-| 11   | Intranet Network, Apps | ybr_n1 .. ybr_n*                         | 5433, 9042                                                                            |
-| 12   | yb_migration           | ybp_n1 .. ybp_n* AND [REPLACE_SOURCE_DB] | 5433, [REPLACE_SOURCE_DB_PORT]                                                        |
-| 13   | Intranet Network       | yb_migration                             | 22, 443 (Browser access is required for 443)                                          |
+1. Assign each of your machines to a role (3.1).
+2. Apply every **core rule** (3.3).
+3. Apply the **add-on rules** only for the features you use (3.4).
 
-For additional details, please see the [networking requirements sections of docs](https://docs.yugabyte.com/stable/yugabyte-platform/prepare/networking/).
+All ports are TCP unless noted otherwise.
 
-### Verify Port Connectivity
+### 3.1 Roles
 
-todo(suman): Update the script
+| Role               | Who it is in your deployment                                                   |
+| :----------------- | :----------------------------------------------------------------------------- |
+| **Admin clients**  | Operator workstations / intranet subnets that use the YBA UI or SSH to servers |
+| **YBA**            | The YBA node (and the standby, if YBA HA is configured)                        |
+| **DB nodes**       | Every node of every universe managed by YBA (DC and DR alike)                  |
+| **Universe peers** | The DB nodes that belong to the **same** universe as a given DB node           |
+| **App clients**    | Application servers and tools that connect to the database                     |
+| **Backup target**  | The NFS server or S3-compatible endpoint used for backups                      |
+| **NTP**            | Time sources configured in chrony                                              |
+| **Migration host** | *(optional)* The VM running migration tools                                    |
 
-Use `nc` (netcat) or the YugabyteDB port checker script to validate:
+### 3.2 Port Groups
+
+Each port is defined once here and referred to by group name in the rules below.
+
+| Port group | Ports              | Service                                                    |
+| :--------- | :----------------- | :--------------------------------------------------------- |
+| `YBA_UI`   | 443                | YBA UI and API (HTTPS)                                     |
+| `YBA_PROM` | 9090               | YBA's Prometheus UI *(optional, for direct metric access)* |
+| `MASTER`   | 7000, 7100         | YB-Master HTTP, YB-Master RPC                              |
+| `TSERVER`  | 9000, 9100         | YB-TServer HTTP, YB-TServer RPC                            |
+| `CLIENT`   | 5433, 9042         | YSQL, YCQL                                                 |
+| `METRICS`  | 9300, 12000, 13000 | Node exporter, YCQL API metrics, YSQL API metrics          |
+| `AGENT`    | 9070               | Node Agent RPC                                             |
+| `YBC`      | 18018              | YB Controller (backup and restore)                         |
+
+### 3.3 Core Rules (always required)
+
+| #    | Source → Target                       | Port groups / ports                                      | Notes                                                |
+| :--- | :------------------------------------ | :------------------------------------------------------- | :--------------------------------------------------- |
+| C1   | Admin clients → YBA                   | `YBA_UI`, 22 (+ `YBA_PROM` if needed)                    | Browser access to 443                                |
+| C2   | Admin clients → DB nodes              | 22                                                       | Administrative SSH as `ybadmin`                      |
+| C3   | YBA → **all** DB nodes                | `MASTER`, `TSERVER`, `CLIENT`, `METRICS`, `AGENT`, `YBC` | Management, health checks, metrics scraping, backups |
+| C4   | **All** DB nodes → YBA                | `YBA_UI` (443)                                           | Node agent registration and callbacks                |
+| C5   | Each DB node ↔ its **universe peers** | `MASTER`, `TSERVER`, `YBC`                               | Full mesh within each universe, both directions      |
+| C6   | App clients → DB nodes                | `CLIENT`                                                 | Only the APIs you enable (YSQL and/or YCQL)          |
+| C7   | YBA, DB nodes → NTP                   | 123/udp                                                  | Clock sync is critical for YugabyteDB                |
+
+> **Scaling rule:** C3 and C4 grow with the total number of DB nodes; C5 is a full mesh **within** each universe. Adding a node means adding it to these rules — no new rule types are needed.
+
+### 3.4 Add-on Rules (only if the feature is used)
+
+| #    | Feature                     | Source → Target                                     | Ports                               |
+| :--- | :-------------------------- | :-------------------------------------------------- | :---------------------------------- |
+| A1   | xCluster replication / DR   | Every node of universe A ↔ every node of universe B | 7100, 9100 (both directions)        |
+| A2   | NFS backup (Section 12)     | All DB nodes → NFS server                           | 2049, 111 (TCP and UDP)             |
+| A3   | S3-compatible backup (12A)  | All DB nodes → S3 endpoint                          | 80 or 443 (as per the endpoint URL) |
+| A4   | YBA high availability       | YBA active ↔ YBA standby                            | 443                                 |
+| A5   | Alerting / external auth    | YBA → SMTP, LDAP, or OIDC servers                   | e.g. 25/587, 389/636, 443           |
+| A6   | Metrics export (federation) | External Prometheus → YBA                           | `YBA_PROM` (9090)                   |
+| A7   | Legacy SSH provisioning     | YBA → all DB nodes                                  | 22 or custom SSH port (e.g. 54422)  |
+| A8   | Data migration (Voyager)    | Migration host → target DB nodes and source DB      | `CLIENT`, source DB port            |
+|      |                             | Admin clients → Migration host                      | 22, 443                             |
+
+> A7 is **not** required when nodes are provisioned with the node agent method used in this guide (Section 8). For xCluster DR (A1), both universes must also be able to reach the **same** backup target (A2 or A3).
+
+### 3.5 Topology Diagram
+
+```mermaid
+flowchart LR
+    ADM[Admin clients]
+    APP[App clients]
+    YBA[YBA]
+    subgraph UA[Universe A - DC]
+        A1[DB node] <-->|MASTER, TSERVER, YBC| A2[DB node]
+    end
+    subgraph UB[Universe B - DR]
+        B1[DB node] <-->|MASTER, TSERVER, YBC| B2[DB node]
+    end
+    BK[(Backup target)]
+
+    ADM -->|443, 22| YBA
+    YBA -->|MASTER, TSERVER, CLIENT,<br/>METRICS, AGENT, YBC| UA
+    YBA -->|MASTER, TSERVER, CLIENT,<br/>METRICS, AGENT, YBC| UB
+    UA -->|443| YBA
+    UB -->|443| YBA
+    APP -->|CLIENT| UA
+    UA <-->|xCluster: 7100, 9100| UB
+    UA --> BK
+    UB --> BK
+```
+
+### 3.6 Worked Example
+
+For a deployment with one YBA node, a 3-node DC universe (`dc-1..3`) and a 3-node DR universe (`dr-1..3`), with xCluster DR and NFS backups:
+
+| Rule | Resolves to                                                                                       |
+| :--- | :------------------------------------------------------------------------------------------------ |
+| C3   | YBA → `dc-1..3`, `dr-1..3` on 7000, 7100, 9000, 9100, 5433, 9042, 9300, 12000, 13000, 9070, 18018 |
+| C4   | `dc-1..3`, `dr-1..3` → YBA on 443                                                                 |
+| C5   | `dc-1..3` ↔ `dc-1..3` and `dr-1..3` ↔ `dr-1..3` on 7000, 7100, 9000, 9100, 18018                  |
+| A1   | `dc-1..3` ↔ `dr-1..3` on 7100, 9100                                                               |
+| A2   | `dc-1..3`, `dr-1..3` → NFS server on 2049, 111                                                    |
+
+Growing the DC universe to 5 nodes only adds `dc-4..5` to the same rules.
+
+For additional details, see the [networking requirements section of the docs](https://docs.yugabyte.com/stable/yugabyte-platform/prepare/networking/).
+
+### 3.7 Verify Port Connectivity
+
+Run checks from the **source** side of each rule. The services do not need to be running yet — a `Connection refused` response means the port is reachable through the network but nothing is listening; a timeout means it is blocked.
 
 ```bash
-# From YBA node, test connectivity to a DB node
-nc -zv <DB_NODE_IP> 9070   # Node Agent RPC
-nc -zv <DB_NODE_IP> 7000   # YB-Master HTTP
-nc -zv <DB_NODE_IP> 5433   # YSQL
+# Rule C3 — run on the YBA node, once per DB node
+for port in 7000 7100 9000 9100 5433 9042 9300 12000 13000 9070 18018; do
+  nc -zv -w3 <DB_NODE_IP> $port
+done
 
-# From DB node, test connectivity to YBA node
-nc -zv <YBA_NODE_IP> 443   # HTTPS
+# Rule C4 — run on each DB node
+nc -zv -w3 <YBA_NODE_IP> 443
+
+# Rule C5 — run on each DB node, once per universe peer
+for port in 7000 7100 9000 9100 18018; do
+  nc -zv -w3 <PEER_NODE_IP> $port
+done
+
+# Rule A1 — run on each DB node, once per node in the other universe
+for port in 7100 9100; do
+  nc -zv -w3 <REMOTE_UNIVERSE_NODE_IP> $port
+done
 ```
 
 > Reference: https://yugabytedb.tips/verify-required-ports-are-open-before-installing-yugabytedb-or-yba/
@@ -181,17 +277,28 @@ sudo reboot
 
 ### 4.4 Configure Firewall (if enabled)
 
-If `firewalld` is running, open the required YBA ports:
+If `firewalld` is running, open the inbound ports the YBA node needs (see [Section 3](#3-networking--port-requirements) for the rules):
+
+| Port              | Rule(s)    | Required?                                               |
+| :---------------- | :--------- | :------------------------------------------------------ |
+| 443 (`YBA_UI`)    | C1, C4, A4 | Always — browser, node agents, and YBA HA standby       |
+| 22                | C1         | Usually already open for administrative SSH             |
+| 9090 (`YBA_PROM`) | C1, A6     | Only for direct Prometheus access or metrics federation |
 
 ```bash
 sudo systemctl status firewalld
 
+# Always required
 sudo firewall-cmd --zone=public --add-port=443/tcp --permanent
-sudo firewall-cmd --zone=public --add-port=80/tcp --permanent
+
+# Optional: Prometheus UI / federation (rules C1, A6)
 sudo firewall-cmd --zone=public --add-port=9090/tcp --permanent
-sudo firewall-cmd --zone=public --add-port=5432/tcp --permanent
+
 sudo firewall-cmd --reload
+sudo firewall-cmd --list-ports
 ```
+
+> YBA's internal PostgreSQL (5432) only listens for YBA itself on the same node and does not need to be opened.
 
 ### 4.5 Configure Time Synchronization (chrony)
 
@@ -586,27 +693,48 @@ sudo chmod 755 /data
 
 ### 7.8 Open Required Ports on Database Nodes
 
-If `firewalld` is active on the DB nodes:
+If `firewalld` is active on the DB nodes, open the inbound ports below. Every DB node gets the same set, whatever the cluster size; the rules in [Section 3](#3-networking--port-requirements) define **who** should reach each port.
+
+| Port group | Ports              | Inbound from (rule)                                                   |
+| :--------- | :----------------- | :-------------------------------------------------------------------- |
+| `MASTER`   | 7000, 7100         | YBA (C3), universe peers (C5); 7100 also from the other universe (A1) |
+| `TSERVER`  | 9000, 9100         | YBA (C3), universe peers (C5); 9100 also from the other universe (A1) |
+| `YBC`      | 18018              | YBA (C3), universe peers (C5)                                         |
+| `CLIENT`   | 5433, 9042         | YBA (C3), app clients (C6), migration host (A8)                       |
+| `METRICS`  | 9300, 12000, 13000 | YBA (C3)                                                              |
+| `AGENT`    | 9070               | YBA (C3)                                                              |
 
 ```bash
-# Inter-node communication
-sudo firewall-cmd --zone=public --add-port=7000/tcp --permanent   # YB-Master HTTP
-sudo firewall-cmd --zone=public --add-port=7100/tcp --permanent   # YB-Master RPC
-sudo firewall-cmd --zone=public --add-port=9000/tcp --permanent   # YB-TServer HTTP
-sudo firewall-cmd --zone=public --add-port=9100/tcp --permanent   # YB-TServer RPC
-sudo firewall-cmd --zone=public --add-port=18018/tcp --permanent  # YB Controller RPC
+# MASTER — YB-Master HTTP, RPC
+sudo firewall-cmd --zone=public --add-port=7000/tcp --permanent
+sudo firewall-cmd --zone=public --add-port=7100/tcp --permanent
 
-# YBA → DB node communication
-sudo firewall-cmd --zone=public --add-port=5433/tcp --permanent   # YSQL server
-sudo firewall-cmd --zone=public --add-port=9042/tcp --permanent   # YCQL server
-sudo firewall-cmd --zone=public --add-port=9070/tcp --permanent   # Node Agent RPC
-sudo firewall-cmd --zone=public --add-port=9300/tcp --permanent   # Prometheus Node Exporter
-sudo firewall-cmd --zone=public --add-port=12000/tcp --permanent  # YCQL API
-sudo firewall-cmd --zone=public --add-port=13000/tcp --permanent  # YSQL API
+# TSERVER — YB-TServer HTTP, RPC
+sudo firewall-cmd --zone=public --add-port=9000/tcp --permanent
+sudo firewall-cmd --zone=public --add-port=9100/tcp --permanent
+
+# YBC — YB Controller
+sudo firewall-cmd --zone=public --add-port=18018/tcp --permanent
+
+# CLIENT — YSQL, YCQL (omit 9042 if YCQL is disabled)
+sudo firewall-cmd --zone=public --add-port=5433/tcp --permanent
+sudo firewall-cmd --zone=public --add-port=9042/tcp --permanent
+
+# METRICS — node exporter, YCQL API metrics, YSQL API metrics
+sudo firewall-cmd --zone=public --add-port=9300/tcp --permanent
+sudo firewall-cmd --zone=public --add-port=12000/tcp --permanent
+sudo firewall-cmd --zone=public --add-port=13000/tcp --permanent
+
+# AGENT — Node Agent RPC
+sudo firewall-cmd --zone=public --add-port=9070/tcp --permanent
 
 sudo firewall-cmd --reload
 sudo firewall-cmd --list-ports
 ```
+
+> **Restricting sources (optional):** `--add-port` opens a port to any source. If your security policy requires it, use rich rules to allow each port group only from the sources in the table, for example: `sudo firewall-cmd --zone=public --permanent --add-rich-rule='rule family="ipv4" source address="<YBA_NODE_IP>/32" port port="9070" protocol="tcp" accept'`.
+
+> Outbound traffic from DB nodes (443 to YBA, 123/udp to NTP, and the backup target in A2/A3) is allowed by default in `firewalld`; check any network firewalls between the hosts as well.
 
 ---
 
@@ -1325,17 +1453,57 @@ chronyc tracking
 
 ### Port Verification Script
 
+Checks the ports for one rule from [Section 3](#3-networking--port-requirements) against one or more target hosts. Run it on the **source** host of the rule.
+
 ```bash
 #!/bin/bash
-DB_NODE=$1
-PORTS=(7000 7100 9000 9100 5433 9042 9070 9300 12000 13000 18018)
+# check_ports.sh <rule> <host> [host ...]
+#   yba-to-db   C3  run on YBA, targets = all DB nodes
+#   db-to-yba   C4  run on each DB node, target = YBA node
+#   peer        C5  run on each DB node, targets = its universe peers
+#   app         C6  run on an app client, targets = DB nodes
+#   xcluster    A1  run on each DB node, targets = nodes of the other universe
+#   nfs         A2  run on each DB node, target = NFS server
 
-for port in "${PORTS[@]}"; do
-  nc -zv -w3 $DB_NODE $port 2>&1
+RULE=$1; shift
+case "$RULE" in
+  yba-to-db) PORTS=(7000 7100 9000 9100 5433 9042 9300 12000 13000 9070 18018) ;;
+  db-to-yba) PORTS=(443) ;;
+  peer)      PORTS=(7000 7100 9000 9100 18018) ;;
+  app)       PORTS=(5433 9042) ;;
+  xcluster)  PORTS=(7100 9100) ;;
+  nfs)       PORTS=(2049 111) ;;
+  *) echo "Usage: $0 {yba-to-db|db-to-yba|peer|app|xcluster|nfs} <host> [host ...]"; exit 1 ;;
+esac
+[ $# -eq 0 ] && { echo "No target hosts given"; exit 1; }
+
+FAIL=0
+for host in "$@"; do
+  for port in "${PORTS[@]}"; do
+    if out=$(nc -zv -w3 "$host" "$port" 2>&1) || echo "$out" | grep -qi "refused"; then
+      echo "OK      $host:$port"
+    else
+      echo "BLOCKED $host:$port"; FAIL=1
+    fi
+  done
 done
+exit $FAIL
 ```
 
-Usage: `./check_ports.sh <DB_NODE_IP>`
+`OK` means the port is reachable through the network (`Connection refused` counts as reachable, because the service may not be running yet). `BLOCKED` means the connection timed out or the host was unreachable.
+
+Examples:
+
+```bash
+# On the YBA node, against every DB node in all universes
+./check_ports.sh yba-to-db 10.0.1.11 10.0.1.12 10.0.1.13 10.0.2.11 10.0.2.12 10.0.2.13
+
+# On dc-1, against its universe peers
+./check_ports.sh peer 10.0.1.12 10.0.1.13
+
+# On dc-1, against the DR universe
+./check_ports.sh xcluster 10.0.2.11 10.0.2.12 10.0.2.13
+```
 
 ### SELinux Status
 
@@ -1355,7 +1523,7 @@ sestatus
 - [ ] Python 3.11 installed (`python` and `python3` both linked)
 - [ ] SELinux disabled
 - [ ] Chrony configured and time-synced
-- [ ] Firewall ports opened (443, 80, 9090, 5432)
+- [ ] Firewall port 443 opened (and 9090 if Prometheus access is needed)
 - [ ] YBA Installer downloaded and extracted
 - [ ] License file placed at `/opt/yba-ctl/yba.lic`
 - [ ] `yba-ctl preflight` passed
@@ -1385,8 +1553,8 @@ sestatus
 - [ ] SELinux disabled on all nodes
 - [ ] Chrony configured and time-synced on all nodes
 - [ ] Data disks formatted and mounted on all nodes (`/data`)
-- [ ] Firewall ports opened on all nodes per the port matrix
-- [ ] Network connectivity verified (YBA ↔ DB nodes, DB ↔ DB nodes)
+- [ ] Firewall ports opened on all nodes (Section 7.8)
+- [ ] Network connectivity verified for core rules C3–C5 and any add-on rules in use (e.g. A1 xCluster, A2 NFS)
 - [ ] Node agent package downloaded to each DB node
 - [ ] `node-agent-provision.yaml` configured for each node
 - [ ] `node-agent-provision.sh` executed on each node
