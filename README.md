@@ -4,12 +4,11 @@
 
 ### Part A — YBA Deployment (Management Plane)
 
-1. [Architecture Overview](#1-architecture-overview)
-2. [VM Provisioning](#2-vm-provisioning)
-3. [Networking & Port Requirements](#3-networking--port-requirements)
-4. [YBA Node — Prerequisites](#4-yba-node--prerequisites)
-5. [Install YugabyteDB Anywhere (YBA)](#5-install-yugabytedb-anywhere-yba)
-6. [YBA Initial Setup (UI)](#6-yba-initial-setup-ui)
+1. [Architecture Overview](#1-component-overview)
+2. [Networking & Port Requirements](#3-networking--port-requirements)
+3. [YBA Node — Prerequisites](#4-yba-node--prerequisites)
+4. [Install YugabyteDB Anywhere (YBA)](#5-install-yugabytedb-anywhere-yba)
+5. [YBA Initial Setup (UI)](#6-yba-initial-setup-ui)
 
 ### Part B — YBDB Deployment (Data Plane — 3-Node Cluster)
 
@@ -37,72 +36,16 @@
 
 ---
 
-## 1. Architecture Overview
-
-```
-┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                                                                                                           │
-│  ┌────────────────────────────────────────────────────────┐   ┌────────────────────────────────────────────────────────┐  │
-│  │                      Datacenter 1                      │   │                      Datacenter 2                      │  │
-│  │                                                        │   │                                                        │  │
-│  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │   │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │  │
-│  │  │  DB Node 1   │  │  DB Node 2   │  │  DB Node 3   │  │   │  │  DB Node 4   │  │  DB Node 5   │  │  DB Node 6   │  │  │
-│  │  │              │  │              │  │              │  │   │  │              │  │              │  │              │  │  │
-│  │  │  YB-Master   │  │  YB-Master   │  │  YB-Master   │  │   │  │  YB-Master   │  │  YB-Master   │  │  YB-Master   │  │  │
-│  │  │  YB-TServer  │  │  YB-TServer  │  │  YB-TServer  │  │   │  │  YB-TServer  │  │  YB-TServer  │  │  YB-TServer  │  │  │
-│  │  │  Node Agent  │  │  Node Agent  │  │  Node Agent  │  │   │  │  Node Agent  │  │  Node Agent  │  │  Node Agent  │  │  │
-│  │  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  │   │  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  │  │
-│  │         │                 │                 │          │   │         │                 │                 │          │  │
-│  │         └─────────────────┴─────────────────┘          │   │         └─────────────────┴─────────────────┘          │  │
-│  │                           │                            │   │                           │                            │  │
-│  └───────────────────────────┴────────────────────────────┘   └───────────────────────────┴────────────────────────────┘  │
-│                              │                                                              │                             │
-│                              └─────────────────────────────┬────────────────────────────────┘                             │
-│                                                            │                                                              │
-│                                            ┌───────────────┴───────────────┐                                              │
-│                                            │        YBA Node (Mgmt)        │                                              │
-│                                            │                               │                                              │
-│                                            │   YBA Platform + Prometheus   │                                              │
-│                                            │     PostgreSQL (internal)     │                                              │
-│                                            └───────────────────────────────┘                                              │
-│                                                                                                                           │
-└───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-For more details, see the reference architecture diagram:
-![Reference Architecture](image/RA.png)
-
+## 1. Component Overview
 
 **Components:**
 
-| Role                   | Count | Purpose                                                                      |
-| ---------------------- | ----- | ---------------------------------------------------------------------------- |
-| YBA Node               | 1     | Management plane — runs YugabyteDB Anywhere, Prometheus, internal PostgreSQL |
-| Data Migration Service | 1     | Migration Service (to migrate from MS SQL / Postgres)                        |
-| DB Nodes               | 6-7   | Data plane — runs YB-Master, YB-TServer, Node Agent                          |
+| Role     | Purpose                                                                      |
+| -------- | ---------------------------------------------------------------------------- |
+| YBA Node | Management plane — runs YugabyteDB Anywhere, Prometheus, internal PostgreSQL |
+| DB Nodes | Data plane — runs YB-Master, YB-TServer, Node Agent                          |
 
 > **Important:** Keep the YBA (control plane) node separate from the database cluster nodes (data plane).
-
----
-
-## 2. VM Provisioning
-
-Create **8-9 VMs** (1 YBA + 1 DMS + 6-7 DB nodes).
-**3-4s** DB nodes should be in DC, and **3** nodes in DR.
-
-| S.No                                   | Node Type                  | Node Identifier \*  | Count         | vCPU \*\* / node | Memory (GB) \*\* / node | Volumes (disks) / node | Storage (GB) \*\* /node | Total Storage(GB) / node | Volume Type | Role                                                  |
-| :------------------------------------- | :------------------------- | :------------------ | :------------ | :--------------- | :---------------------- | :--------------------- | :---------------------- | :----------------------- | :---------- | :---------------------------------------------------- |
-| 1                                      | Mgmt Node                  | **yb_ybap**         | 1             | 4                | 16                      | 1                      | 150                     | 150                      | SSD         | DBaaS control plane                                   |
-| 2                                      | Database Migration Service | **yb_migration**    | 1             | 4                | 16                      | 1                      | 300                     | 300                      | SSD         | Migration Service (to migrate from MS SQL / Postgres) |
-| **Primary Universe (DC)**              |                            |                     |               |                  |                         |                        |                         |                          |             |                                                       |
-| 3                                      | DB Node(s)                 | **ybp_n1..ybp_n\*** | 3 or 4 \*\*\* | 8                | 32                      | 1                      | 300                     | 300                      | SSD         | DB node(s)                                            |
-| **Replica or Secondary Universe (DR)** |                            |                     |               |                  |                         |                        |                         |                          |             |                                                       |
-| 4                                      | DB Node(s)                 | **ybr_n1..ybr_n\*** | 3             | 4 \*\*\*\*       | 16 \*\*\*\*             | 1                      | 300                     | 300                      | SSD         | DB node(s)                                            |
-
-\* Node identifier is just an arbitrary name to identify nodes in the subsequent sections  
-\*\* vCPU, Memory and Storage need to be adjusted based on the scope  
-\*\*\* 4 nodes are needed to test horizontal scaling scenario, where we scale from 3 nodes to 4 nodes  
-\*\*\*\* Replica (DR) universe follows *minimum specification* to compare with *ideal specification* in primary universe
 
 ---
 
