@@ -342,10 +342,11 @@ Perform these steps on the **YBA node**, logged in as **ybadmin**.
 sudo su - ybadmin
 cd ~
 
-# YBA Installer (v2025.2.3.2) should have been downloaded and moved to this airgapped VM
+# YBA Installer (v2025.2.9.1) should have been downloaded and moved to this airgapped VM
+# Download link: https://downloads.yugabyte.com/releases/2025.2.9.1/yba_installer_full-2025.2.9.1-b3-linux-x86_64.tar.gz
 
-tar -xf yba_installer_full-2025.2.3.2-b1-linux-x86_64.tar.gz
-cd yba_installer_full-2025.2.3.2-b1/
+tar -xf yba_installer_full-2025.2.9.1-b3-linux-x86_64.tar.gz
+cd yba_installer_full-2025.2.9.1-b3/
 ```
 
 ### 5.2 Place the License File (sent via email)
@@ -435,7 +436,7 @@ Services:
   Systemd service |          Version |  Port |  Running Status |
          postgres |            14.19 |  5432 |         Running |
        prometheus |            3.5.0 |  9090 |         Running |
-      yb-platform |  2025.2.3.2-b1 |   443 |         Running |
+      yb-platform |  2025.2.9.1-b3 |   443 |         Running |
      yb-logrotate |                  |     0 |         Running |
 
 INFO  Successfully installed YugabyteDB Anywhere!
@@ -757,12 +758,12 @@ curl -k https://<YBA_NODE_IP>/api/v1/node_agents/download\?downloadType\=package
 **Option B — Direct download (if nodes have internet but not access to YBA):**
 
 ```bash
-wget https://downloads.yugabyte.com/releases/2025.2.1.0/yba_installer_full-2025.2.3.2-b1-linux-x86_64.tar.gz
-tar -xf yba_installer_full-2025.2.3.2-b1-linux-x86_64.tar.gz
-cd yba_installer_full-2025.2.3.2-b1/
-tar -xf yugabundle-2025.2.3.2-b1-centos-x86_64.tar.gz
-cd yugabyte-2025.2.3.2-b1/
-tar -xf node_agent-2025.2.3.2-b1-linux-amd64.tar.gz
+wget https://downloads.yugabyte.com/releases/2025.2.9.1/yba_installer_full-2025.2.9.1-b3-linux-x86_64.tar.gz
+tar -xf yba_installer_full-2025.2.9.1-b3-linux-x86_64.tar.gz
+cd yba_installer_full-2025.2.9.1-b3/
+tar -xf yugabundle-2025.2.9.1-b3-centos-x86_64.tar.gz
+cd yugabyte-2025.2.9.1-b3/
+tar -xf node_agent-2025.2.9.1-b3-linux-amd64.tar.gz
 ```
 
 **Option C — Airgapped (copy from YBA node):**
@@ -782,7 +783,7 @@ scp node-agent.tar.gz ybadmin@<DB_NODE_IP>:/home/ybadmin/
 
 ```bash
 tar -xvzf node-agent.tar.gz
-cd 2025.2.3.2-b1/scripts/
+cd 2025.2.9.1-b3/scripts/
 ```
 
 ### 8.2.1 Create `yb_home_dir` and `ynp_version` file (required for preflight)
