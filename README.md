@@ -261,19 +261,35 @@ su - ybadmin    # should land cleanly with no traceback
 
 > **Cosmetic only:** these scripts only drive bash tab-completion for argparse-based CLIs. Nothing in YBA, YBDB, or the node-agent depends on them — neutralising them has zero functional impact on the install.
 
-### 3.3 Disable SELinux (if applicable)
+### 3.3 Set SELinux to Permissive Mode (if applicable)
+
+Check the current mode:
 
 ```bash
 getenforce
+```
 
-sudo sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+| Output       | Action                                    |
+| :----------- | :---------------------------------------- |
+| `Enforcing`  | Switch to permissive with the steps below |
+| `Permissive` | Nothing to do                             |
+| `Disabled`   | Nothing to do — leave it as is            |
 
-# Temporarily set to permissive until reboot
+If the mode is `Enforcing`, switch to permissive now and keep it that way after reboots:
+
+```bash
+# Switch the running system to permissive (takes effect immediately, no reboot needed)
 sudo setenforce 0
 
-# Reboot to fully disable (recommended)
-sudo reboot
+# Persist permissive mode across reboots
+sudo sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+
+# Verify
+getenforce                              # Expected: Permissive
+grep '^SELINUX=' /etc/selinux/config    # Expected: SELINUX=permissive
 ```
+
+> In permissive mode SELinux still logs policy violations (to `/var/log/audit/audit.log`).
 
 ### 3.4 Configure Firewall (if enabled)
 
@@ -618,16 +634,21 @@ The provisioning script checks for `policycoreutils`. Install it before running 
 sudo dnf install -y policycoreutils python3-policycoreutils
 ```
 
-### 6.5 Disable SELinux
+### 6.5 Set SELinux to Permissive Mode (if applicable)
+
+Check the current mode with `getenforce`. If it returns `Permissive` or `Disabled`, there is nothing to do. If it returns `Enforcing`:
 
 ```bash
-getenforce
-sudo sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+# Switch the running system to permissive (takes effect immediately, no reboot needed)
 sudo setenforce 0
-sudo reboot
-```
 
-Check that `getenforce` returns `Disabled` after the reboot
+# Persist permissive mode across reboots
+sudo sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+
+# Verify
+getenforce                              # Expected: Permissive
+grep '^SELINUX=' /etc/selinux/config    # Expected: SELINUX=permissive
+```
 
 ### 6.6 Configure Time Synchronization (chrony)
 
@@ -1522,7 +1543,7 @@ sestatus
 - [ ] YBA VM created with static IP
 - [ ] `ybadmin` user created with passwordless sudo
 - [ ] Python 3.11 installed (`python` and `python3` both linked)
-- [ ] SELinux disabled
+- [ ] SELinux in permissive mode (or disabled)
 - [ ] Chrony configured and time-synced
 - [ ] Firewall port 443 opened (and 9090 if Prometheus access is needed)
 - [ ] YBA Installer downloaded and extracted
@@ -1551,7 +1572,7 @@ sestatus
 - [ ] 8-9 DB VMs created with static IPs
 - [ ] `ybadmin` user created with passwordless sudo on all nodes
 - [ ] Python 3.9 installed on all nodes
-- [ ] SELinux disabled on all nodes
+- [ ] SELinux in permissive mode (or disabled) on all nodes
 - [ ] Chrony configured and time-synced on all nodes
 - [ ] Data disks formatted and mounted on all nodes (`/data`)
 - [ ] Firewall ports opened on all nodes (Section 6.8)
